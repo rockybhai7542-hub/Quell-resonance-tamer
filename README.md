@@ -10,7 +10,6 @@ JUCE is downloaded automatically. To use a local copy add `-DJUCE_DIR=/path/to/J
 The plugin appears in `build/Deburr_artefacts/Release/VST3/Deburr.vst3`.
 
 - Windows: Visual Studio 2022 with the C++ workload. Copy the .vst3 to `C:\Program Files\Common Files\VST3`.
-- macOS: Xcode. Copy to `~/Library/Audio/Plug-Ins/VST3`.
 - Linux: install the X11, FreeType and Fontconfig development packages. Copy to `~/.vst3`.
 
 ## Test
@@ -23,11 +22,10 @@ The plugin appears in `build/Deburr_artefacts/Release/VST3/Deburr.vst3`.
 - `Tests/engine_test.cpp` - engine checks
 
 ## Status
-Compiled on Linux x86_64. Not yet built on Windows or macOS, and not yet loaded in a DAW.
+Compiled on Linux x86_64. Not yet loaded in a DAW.
 
 ## Licence note
 JUCE has its own licence terms (AGPLv3 or a commercial JUCE licence). Check them before distributing.
 
 ## Ready-made builds
-Every push builds Windows and macOS versions under the repository's **Actions** tab. Open the latest run and download from **Artifacts**.
-The macOS build is not signed or notarised, so macOS may block it.
+Every push builds Windows and Linux versions under the repository's **Actions** tab. Open the latest run and download from **Artifacts**.
