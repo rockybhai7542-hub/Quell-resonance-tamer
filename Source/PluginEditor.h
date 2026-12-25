@@ -2,7 +2,7 @@
 #include "PluginProcessor.h"
 
 // Spectrum, reduction and the draggable sensitivity curve.
-class ResponseGraph : public juce::Component, private juce::Timer
+class ResponseGraph : public juce::Component, public juce::SettableTooltipClient, private juce::Timer
 {
 public:
     explicit ResponseGraph (DeburrProcessor&);
@@ -56,6 +56,10 @@ private:
     void applyPreset (int);
     void setValue (const juce::String& id, float);
     void swapAB();
+    static juce::File presetFolder();
+    void refreshPresets();
+    void savePreset();
+    void loadPreset (const juce::File&);
 
     DeburrProcessor& proc;
     juce::LookAndFeel_V4 look;
@@ -65,18 +69,21 @@ private:
          link { "Link" }, balance { "Balance" }, mix { "Mix" }, trim { "Trim" },
          sens { "Sensitivity" }, q { "Q" }, bandBalance { "Band bal." };
 
-    juce::ComboBox mode, stereo, quality, shape, preset;
-    juce::ToggleButton delta { "Delta" }, bypass { "Bypass" }, autoGain { "Auto gain" }, sidechain { "Sidechain" }, bandOn { "Band on" };
-    juce::TextButton listen { "Listen" }, undoButton { "Undo" }, redoButton { "Redo" }, abButton { "A" }, copyButton { "Copy to B" };
+    juce::ComboBox mode, stereo, quality, shape, slope, preset;
+    juce::ToggleButton delta { "Delta" }, bypass { "Bypass" }, autoGain { "Auto gain" }, sidechain { "Sidechain" }, bandOn { "Band on" }, renderHq { "HQ render" };
+    juce::TextButton listen { "Listen" }, undoButton { "Undo" }, redoButton { "Redo" }, abButton { "A" }, copyButton { "Copy to B" }, saveButton { "Save" };
     std::array<juce::TextButton, 6> bandButtons;
 
     using Combo = juce::AudioProcessorValueTreeState::ComboBoxAttachment;
     using Toggle = juce::AudioProcessorValueTreeState::ButtonAttachment;
     std::vector<std::unique_ptr<Combo>> combos;
     std::vector<std::unique_ptr<Toggle>> toggles;
-    std::unique_ptr<Combo> shapeAttachment;
+    std::unique_ptr<Combo> shapeAttachment, slopeAttachment;
     std::unique_ptr<Toggle> bandOnAttachment;
 
     juce::ValueTree slots[2];
     int slot = 0;
+    juce::Array<juce::File> userPresets;
+    std::unique_ptr<juce::FileChooser> chooser;
+    juce::TooltipWindow tooltips { this, 700 };
 };

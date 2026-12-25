@@ -35,3 +35,9 @@ target_link_libraries(Deburr
 enable_testing()
 add_executable(engine_test Tests/engine_test.cpp)
 add_test(NAME engine COMMAND engine_test)
+
+add_executable(plugin_check Tests/plugin_check.cpp)
+target_link_libraries(plugin_check PRIVATE Deburr)
+target_include_directories(plugin_check PRIVATE $<TARGET_PROPERTY:Deburr,INCLUDE_DIRECTORIES>)
+target_compile_definitions(plugin_check PRIVATE $<TARGET_PROPERTY:Deburr,COMPILE_DEFINITIONS>)
+add_test(NAME plugin COMMAND plugin_check window.png)

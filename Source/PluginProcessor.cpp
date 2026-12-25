@@ -34,6 +34,8 @@ APVTS::ParameterLayout DeburrProcessor::createLayout()
     flag ("sidechain", "Sidechain", false);
     pick ("quality", "Quality", { "Eco", "Normal", "High" }, 1);
 
+    flag ("renderhq", "High quality render", true);
+
     const deburr::Params defaults;
     for (int i = 0; i < 6; ++i)
     {
@@ -41,12 +43,14 @@ APVTS::ParameterLayout DeburrProcessor::createLayout()
         const auto name = i == 0 ? juce::String ("Low cut") : i == 5 ? juce::String ("High cut") : "Band " + juce::String (i);
         flag (bandId (i, "on"), name + " on", true);
         num (bandId (i, "freq"), name + " frequency", 20, 20000, 1, (float) b.freq, 632);
+        if (i == 0 || i == 5)
+            pick (bandId (i, "slope"), name + " slope", { "6 dB/oct", "12 dB/oct", "24 dB/oct", "48 dB/oct" }, 2);
         if (i > 0 && i < 5)
         {
             num (bandId (i, "sens"), name + " sensitivity", -12, 12, 0.5f, (float) b.sens);
             num (bandId (i, "q"), name + " Q", 0.3f, 8, 0.1f, 1, 1.5f);
             num (bandId (i, "bal"), name + " balance", -100, 100, 1, 0);
-            pick (bandId (i, "shape"), name + " shape", { "Bell", "Low shelf", "High shelf", "Tilt" }, 0);
+            pick (bandId (i, "shape"), name + " shape", { "Bell", "Low shelf", "High shelf", "Tilt", "Band shelf", "Band reject" }, 0);
         }
     }
     return layout;
@@ -75,18 +79,20 @@ deburr::Params DeburrProcessor::readParams() const
     p.bypass = get ("bypass") > 0.5;          p.autoGain = get ("autogain") > 0.5;
     p.sidechain = get ("sidechain") > 0.5;    p.listen = listenBand.load();
     p.quality = static_cast<deburr::Quality> ((int) get ("quality"));
-    p.offline = isNonRealtime();
+    p.offline = isNonRealtime();         p.renderHq = get ("renderhq") > 0.5;
     for (int i = 0; i < 6; ++i)
     {
         auto& b = p.bands[(size_t) i];
         b.on = get (bandId (i, "on")) > 0.5;
         b.freq = get (bandId (i, "freq"));
+        if (i == 0 || i == 5)
+            b.slope = 6 << (int) get (bandId (i, "slope"));
         if (i > 0 && i < 5)
         {
             b.sens = get (bandId (i, "sens"));
             b.q = get (bandId (i, "q"));
             b.balance = get (bandId (i, "bal"));
-            b.shape = static_cast<deburr::Shape> ((int) get (bandId (i, "shape")));
+            b.shape = deburr::shapeFromChoice ((int) get (bandId (i, "shape")));
         }
     }
     return p;

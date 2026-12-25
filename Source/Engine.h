@@ -8,23 +8,31 @@
 
 namespace deburr {
 
-enum class Shape { Bell, LowShelf, HighShelf, Tilt, LowCut, HighCut };
+enum class Shape { Bell, LowShelf, HighShelf, Tilt, LowCut, HighCut, BandShelf, BandReject };
 enum class Quality { Eco, Normal, High };
 
-struct Band { Shape shape = Shape::Bell; bool on = true; double freq = 1000, sens = 0, q = 1, balance = 0; };
+struct Band { Shape shape = Shape::Bell; bool on = true; double freq = 1000, sens = 0, q = 1, balance = 0; double slope = 24; /* cuts only, dB per octave */ };
 
 struct Params {
     bool hard = false, midSide = true, delta = false, bypass = false, autoGain = false, sidechain = false;
     double depth = 5, sharpness = 5, selectivity = 4, attack = 3, release = 4;
     double link = 100, balance = 0, mix = 100, trimDb = 0;
     Quality quality = Quality::Normal;
-    bool offline = false;   // offline render: denser overlap, same latency
+    bool offline = false;   // offline render
+    bool renderHq = true;   // denser overlap while rendering, same latency
     int listen = -1;        // band solo, -1 = off
     std::array<Band, 6> bands {{
         { Shape::LowCut, true, 60, 0, 1, 0 },  { Shape::Bell, true, 250, 0, 1, 0 },
         { Shape::Bell, true, 1200, 0, 1, 0 },  { Shape::Bell, true, 3500, 4, 1, 0 },
         { Shape::Bell, true, 7500, 0, 1, 0 },  { Shape::HighCut, true, 18000, 0, 1, 0 } }};
 };
+
+// Order of the shape menu in the plugin.
+inline Shape shapeFromChoice (int i)
+{
+    constexpr Shape shapes[] = { Shape::Bell, Shape::LowShelf, Shape::HighShelf, Shape::Tilt, Shape::BandShelf, Shape::BandReject };
+    return shapes[std::clamp (i, 0, 5)];
+}
 
 // Weighting of one band in dB. It steers detection and never filters the audio.
 inline double bandDb (const Band& b, double f)
@@ -33,11 +41,13 @@ inline double bandDb (const Band& b, double f)
     const double x = std::log2 (f / b.freq);
     switch (b.shape)
     {
-        case Shape::LowCut:    return x >= 0 ? 0 : std::max (-60.0, 24 * x);
-        case Shape::HighCut:   return x <= 0 ? 0 : std::max (-60.0, -24 * x);
+        case Shape::LowCut:    return x >= 0 ? 0 : std::max (-60.0, b.slope * x);
+        case Shape::HighCut:   return x <= 0 ? 0 : std::max (-60.0, -b.slope * x);
         case Shape::LowShelf:  return b.sens / (1 + std::exp (4 * x * b.q));
         case Shape::HighShelf: return b.sens / (1 + std::exp (-4 * x * b.q));
         case Shape::Tilt:      return b.sens * std::tanh (x * b.q / 2);
+        case Shape::BandShelf:  return b.sens / (1 + std::pow (x * b.q * 1.2, 8.0));
+        case Shape::BandReject: return -48 * std::exp (-2 * (x * b.q) * (x * b.q));   // leaves this area alone
         case Shape::Bell:      break;
     }
     return b.sens * std::exp (-2 * (x * b.q) * (x * b.q));
@@ -71,7 +81,7 @@ public:
     {
         p = next;
         const int newN = fftSizeFor (p.quality);
-        const int newHop = (p.offline || p.quality == Quality::High) ? newN / 8 : newN / 4;
+        const int newHop = ((p.offline && p.renderHq) || p.quality == Quality::High) ? newN / 8 : newN / 4;
         if (newN != N || newHop != hop) layout (newN, newHop);
         computeWeights();
     }

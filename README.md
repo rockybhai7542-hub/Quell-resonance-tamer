@@ -12,6 +12,9 @@ The plugin appears in `build/Deburr_artefacts/Release/VST3/Deburr.vst3`.
 - Windows: Visual Studio 2022 with the C++ workload. Copy the .vst3 to `C:\Program Files\Common Files\VST3`.
 - Linux: install the X11, FreeType and Fontconfig development packages. Copy to `~/.vst3`.
 
+## Features
+Soft and hard modes, sidechain detection, mid/side or left/right, six focus bands (cut slopes 6 to 48 dB/oct, six shapes), band listen, delta, mix, trim, auto gain, A/B, undo, factory presets and your own presets (saved in `Documents/Deburr Presets`).
+
 ## Test
     ctest --test-dir build -C Release
 
@@ -22,7 +25,7 @@ The plugin appears in `build/Deburr_artefacts/Release/VST3/Deburr.vst3`.
 - `Tests/engine_test.cpp` - engine checks
 
 ## Status
-Compiled on Linux x86_64. Not yet loaded in a DAW.
+Built and checked automatically on Windows and Linux, including pluginval. Not yet tried by ear in a DAW.
 
 ## Licence note
 JUCE has its own licence terms (AGPLv3 or a commercial JUCE licence). Check them before distributing.

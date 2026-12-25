@@ -29,13 +29,16 @@ deburr::Band ResponseGraph::band (int i) const
     deburr::Band b;
     b.on = get ("on") > 0.5;
     b.freq = get ("freq");
-    if (i == 0)      b.shape = deburr::Shape::LowCut;
-    else if (i == 5) b.shape = deburr::Shape::HighCut;
+    if (i == 0 || i == 5)
+    {
+        b.shape = i == 0 ? deburr::Shape::LowCut : deburr::Shape::HighCut;
+        b.slope = 6 << (int) get ("slope");
+    }
     else
     {
         b.sens = get ("sens");
         b.q = get ("q");
-        b.shape = static_cast<deburr::Shape> ((int) get ("shape"));
+        b.shape = deburr::shapeFromChoice ((int) get ("shape"));
     }
     return b;
 }
@@ -212,13 +215,23 @@ DeburrEditor::DeburrEditor (DeburrProcessor& p) : AudioProcessorEditor (p), proc
     toggle (autoGain, "autogain");
     toggle (sidechain, "sidechain");
 
-    shape.addItemList ({ "Bell", "Low shelf", "High shelf", "Tilt" }, 1);
+    shape.addItemList ({ "Bell", "Low shelf", "High shelf", "Tilt", "Band shelf", "Band reject" }, 1);
     addAndMakeVisible (shape);
+    slope.addItemList ({ "6 dB/oct", "12 dB/oct", "24 dB/oct", "48 dB/oct" }, 1);
+    addChildComponent (slope);
+    toggle (renderHq, "renderhq");
+
+    saveButton.onClick = [this] { savePreset(); };
+    addAndMakeVisible (saveButton);
     addAndMakeVisible (bandOn);
 
-    preset.addItemList ({ "Default", "Gentle de-ess", "Tame vocal edge", "Low-mid mud", "Cymbal whistle" }, 1);
-    preset.setTextWhenNothingSelected ("Presets");
-    preset.onChange = [this] { if (preset.getSelectedId() > 0) applyPreset (preset.getSelectedId() - 1); };
+    refreshPresets();
+    preset.onChange = [this]
+    {
+        const int id = preset.getSelectedId();
+        if (id >= 100)     loadPreset (userPresets[id - 100]);
+        else if (id > 0)   applyPreset (id - 1);
+    };
     addAndMakeVisible (preset);
 
     listen.onClick = [this] { proc.listenBand = proc.listenBand.load() == graph.selected ? -1 : graph.selected; };
@@ -237,6 +250,16 @@ DeburrEditor::DeburrEditor (DeburrProcessor& p) : AudioProcessorEditor (p), proc
         b.onClick = [this, i] { selectBand (i); };
         addAndMakeVisible (b);
     }
+
+    const std::pair<juce::SettableTooltipClient*, const char*> tips[] = {
+        { &mode, "Soft is gentle and forgiving. Hard cuts deeper and follows level." },
+        { &depth.slider, "How much reduction" }, { &sharpness.slider, "Higher makes narrower cuts" },
+        { &selectivity.slider, "Higher cuts only the strongest resonances" },
+        { &attack.slider, "How fast cuts appear" }, { &release.slider, "How fast cuts let go" },
+        { &delta, "Hear only what is being removed" }, { &listen, "Hear what this band removes" },
+        { &sidechain, "Detect resonances from the sidechain input" }, { &renderHq, "Denser processing when exporting" },
+        { &graph, "Drag a dot to focus. Scroll to change width. Double-click to switch off." } };
+    for (auto& [client, text] : tips) client->setTooltip (text);
 
     selectBand (3);
     setSize (900, 640);
@@ -257,12 +280,13 @@ void DeburrEditor::selectBand (int i)
 
     auto& state = proc.apvts;
     bandOnAttachment.reset();
+    slopeAttachment.reset();
     bandOnAttachment = std::make_unique<Toggle> (state, DeburrProcessor::bandId (i, "on"), bandOn);
 
     const bool general = i > 0 && i < 5;
     shapeAttachment.reset();
     sens.attachment.reset(); q.attachment.reset(); bandBalance.attachment.reset();
-    for (auto* c : std::initializer_list<juce::Component*> { &sens, &q, &bandBalance, &shape }) c->setEnabled (general);
+    for (auto* c : std::initializer_list<juce::Component*> { &sens, &q, &bandBalance }) c->setEnabled (general);
     if (general)
     {
         sens.attach (state, DeburrProcessor::bandId (i, "sens"));
@@ -270,6 +294,10 @@ void DeburrEditor::selectBand (int i)
         bandBalance.attach (state, DeburrProcessor::bandId (i, "bal"));
         shapeAttachment = std::make_unique<Combo> (state, DeburrProcessor::bandId (i, "shape"), shape);
     }
+    else
+        slopeAttachment = std::make_unique<Combo> (state, DeburrProcessor::bandId (i, "slope"), slope);
+    shape.setVisible (general);
+    slope.setVisible (! general);
 }
 
 void DeburrEditor::setValue (const juce::String& id, float value)
@@ -289,7 +317,7 @@ void DeburrEditor::applyPreset (int index)
     // start from defaults; quality and monitoring switches stay as they are
     for (auto* base : proc.getParameters())
         if (auto* p = dynamic_cast<juce::RangedAudioParameter*> (base))
-            if (! juce::StringArray { "quality", "delta", "bypass", "sidechain" }.contains (p->getParameterID()))
+            if (! juce::StringArray { "quality", "delta", "bypass", "sidechain", "renderhq" }.contains (p->getParameterID()))
                 setValue (p->getParameterID(), p->convertFrom0to1 (p->getDefaultValue()));
 
     using Values = std::vector<std::pair<const char*, float>>;
@@ -301,6 +329,52 @@ void DeburrEditor::applyPreset (int index)
         { { "mode", 1 }, { "depth", 4 }, { "sharpness", 9 }, { "selectivity", 7 }, { "attack", 4 }, { "b4sens", 8 }, { "b4freq", 6000 }, { "b0freq", 1500 } }
     };
     for (const auto& [id, value] : presets[index]) setValue (id, value);
+}
+
+juce::File DeburrEditor::presetFolder()
+{
+    return juce::File::getSpecialLocation (juce::File::userDocumentsDirectory).getChildFile ("Deburr Presets");
+}
+
+void DeburrEditor::refreshPresets()
+{
+    preset.clear (juce::dontSendNotification);
+    preset.addItemList ({ "Default", "Gentle de-ess", "Tame vocal edge", "Low-mid mud", "Cymbal whistle" }, 1);
+    userPresets = presetFolder().findChildFiles (juce::File::findFiles, false, "*.deburr");
+    userPresets.sort();
+    if (! userPresets.isEmpty())
+        preset.addSectionHeading ("Yours");
+    for (int i = 0; i < userPresets.size(); ++i)
+        preset.addItem (userPresets[i].getFileNameWithoutExtension(), 100 + i);
+    preset.setTextWhenNothingSelected ("Presets");
+}
+
+void DeburrEditor::savePreset()
+{
+    presetFolder().createDirectory();
+    chooser = std::make_unique<juce::FileChooser> ("Save preset", presetFolder().getChildFile ("My preset.deburr"), "*.deburr");
+    const auto flags = juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles
+                     | juce::FileBrowserComponent::warnAboutOverwriting;
+    chooser->launchAsync (flags, [this] (const juce::FileChooser& fc)
+    {
+        const auto file = fc.getResult();
+        if (file == juce::File()) return;
+        if (auto xml = proc.apvts.copyState().createXml())
+            if (! xml->writeTo (file.withFileExtension ("deburr")))
+                juce::AlertWindow::showAsync (juce::MessageBoxOptions::makeOptionsOk (juce::MessageBoxIconType::WarningIcon,
+                                              "Preset not saved", "That folder could not be written to."), nullptr);
+        refreshPresets();
+    });
+}
+
+void DeburrEditor::loadPreset (const juce::File& file)
+{
+    if (auto xml = juce::parseXML (file))
+        if (xml->hasTagName (proc.apvts.state.getType()))
+        {
+            proc.undo.beginNewTransaction();
+            proc.apvts.replaceState (juce::ValueTree::fromXml (*xml));
+        }
 }
 
 void DeburrEditor::swapAB()
@@ -343,6 +417,7 @@ void DeburrEditor::resized()
     top.removeFromLeft (110);
     place (top, preset, 170);
     place (top, undoButton, 60); place (top, redoButton, 60); place (top, abButton, 40); place (top, copyButton, 90);
+    place (top, saveButton, 60); place (top, renderHq, 130);
 
     auto switches = row (26);
     place (switches, mode, 90); place (switches, bypass, 90); place (switches, delta, 80); place (switches, autoGain, 100);
@@ -352,7 +427,10 @@ void DeburrEditor::resized()
 
     auto bands = row (26);
     for (auto& b : bandButtons) place (bands, b, 80);
-    place (bands, bandOn, 90); place (bands, listen, 70); place (bands, shape, 120);
+    place (bands, bandOn, 90); place (bands, listen, 70);
+    const auto menu = bands.removeFromLeft (110);
+    shape.setBounds (menu);
+    slope.setBounds (menu);
 
     auto knobRow = row (100);
     for (auto* k : { &depth, &sharpness, &selectivity, &attack, &release, &sens, &q, &bandBalance }) place (knobRow, *k, 102);

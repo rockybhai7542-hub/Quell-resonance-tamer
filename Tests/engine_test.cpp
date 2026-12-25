@@ -44,6 +44,14 @@ int main()
         std::printf ("%s: resonant %.1f dB, noise only %.1f dB\n", hard ? "hard" : "soft", t, nz);
         fails += ! (t < -6 && nz > -1.5);
     }
+    // curve shapes and cut slopes
+    {
+        Band b; b.freq = 1000; b.sens = 6;
+        b.shape = Shape::BandShelf;  fails += std::abs (bandDb (b, 1000) - 6) > 0.01 || std::abs (bandDb (b, 8000)) > 0.1;
+        b.shape = Shape::BandReject; fails += bandDb (b, 1000) > -40 || std::abs (bandDb (b, 16000)) > 0.1;
+        b.shape = Shape::LowCut;
+        for (double s : { 6.0, 12.0, 24.0, 48.0 }) { b.slope = s; fails += std::abs (bandDb (b, 500) + s) > 0.01; }
+    }
     std::printf (fails ? "FAILED\n" : "all passed\n");
     return fails;
 }
