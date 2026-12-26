@@ -42,7 +42,29 @@ int main (int argc, char** argv)
         }
 
     std::unique_ptr<juce::AudioProcessorEditor> editor (b.createEditor());
-    expect (editor != nullptr, "window opens");
+
+    // right-click every knob, then use the reset behind the menu item
+    int knobs = 0; bool menus = true, resets = true;
+    for (auto* child : editor->getChildren())
+        if (auto* knob = dynamic_cast<Knob*> (child))
+        {
+            auto* param = knob->parameter;
+            if (param == nullptr) { resets = false; continue; }
+            param->setValueNotifyingHost (param->getDefaultValue() > 0.5f ? 0.2f : 0.8f);
+            const float moved = param->getValue();
+            const auto now = juce::Time::getCurrentTime();
+            const juce::MouseEvent click (juce::Desktop::getInstance().getMainMouseSource(), { 20.0f, 20.0f },
+                                          juce::ModifierKeys (juce::ModifierKeys::rightButtonModifier), 0.5f, 0, 0, 0, 0,
+                                          &knob->slider, &knob->slider, now, { 20.0f, 20.0f }, now, 1, false);
+            knob->slider.mouseDown (click);
+            knob->slider.mouseUp (click);
+            menus = juce::PopupMenu::dismissAllActiveMenus() && menus && std::abs (param->getValue() - moved) < 1.0e-6f;
+            knob->resetToDefault();
+            resets = resets && std::abs (param->getValue() - param->getDefaultValue()) < 1.0e-4f;
+            ++knobs;
+        }
+    expect (knobs == 12 && menus, "right-click opens a menu on every knob without turning it");
+    expect (knobs == 12 && resets, "every knob resets to default");
     if (argc > 1 && editor != nullptr)
     {
         const juce::File out = juce::File::getCurrentWorkingDirectory().getChildFile (argv[1]);

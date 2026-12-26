@@ -1,11 +1,5 @@
 #include "PluginEditor.h"
 
-namespace colours
-{
-    const juce::Colour bg (0xff0f1c1f), panel (0xff17292d), line (0xff2b444a), ink (0xffe6f0ee),
-                       mute (0xff8aa6a7), cut (0xffff8a5b), curve (0xffd8f36a);
-}
-
 const juce::Colour ResponseGraph::bandColour[6] = { juce::Colour (0xff9bb0c8), juce::Colour (0xffffd166), juce::Colour (0xffff9f68),
                                                     juce::Colour (0xffff6b81), juce::Colour (0xffb794f6), juce::Colour (0xffe6f0ee) };
 
@@ -46,35 +40,50 @@ deburr::Band ResponseGraph::band (int i) const
 void ResponseGraph::paint (juce::Graphics& g)
 {
     const auto w = (float) getWidth(), h = (float) getHeight();
-    g.setColour (colours::panel);
-    g.fillRoundedRectangle (getLocalBounds().toFloat(), 8.0f);
-
-    g.setFont (juce::FontOptions (11.0f));
+    g.fillAll (hw::screen);
+    g.setFont (hw::font (11.0f));
     for (int f : { 50, 100, 200, 500, 1000, 2000, 5000, 10000 })
     {
-        g.setColour (colours::line);
+        g.setColour (hw::grid);
         g.drawVerticalLine ((int) xFor (f), 0.0f, h);
-        g.setColour (colours::mute);
-        g.drawText (f >= 1000 ? juce::String (f / 1000) + "k" : juce::String (f), (int) xFor (f) + 3, (int) h - 16, 40, 14, juce::Justification::left);
+        g.setColour (hw::trace);
+        g.drawText (f >= 1000 ? juce::String (f / 1000) + " kHz" : juce::String (f) + " Hz", (int) xFor (f) + 4, (int) h - 17, 48, 14, juce::Justification::left);
+    }
+    for (int d : { 6, 12, 18, 24 })
+    {
+        const float y = (float) d / 30.0f * h * 0.7f;
+        g.setColour (hw::grid);
+        g.drawHorizontalLine ((int) y, 0.0f, w);
+        g.setColour (hw::amber.withAlpha (0.85f));
+        g.drawText ("-" + juce::String (d) + " dB", (int) w - 50, (int) y - 14, 44, 13, juce::Justification::right);
     }
 
     const int n = DeburrProcessor::meterPoints;
+    auto smoothed = [n] (const auto& data, int i)
+    {
+        float sum = 0, weight = 0;
+        for (int k = -3; k <= 3; ++k)
+        {
+            const float wk = (float) (4 - std::abs (k));
+            sum += wk * data[(size_t) juce::jlimit (0, n - 1, i + k)].load(); weight += wk;
+        }
+        return sum / weight;
+    };
     juce::Path input, red;
     input.startNewSubPath (0, h);
     red.startNewSubPath (0, 0);
     for (int i = 0; i < n; ++i)
     {
         const float x = w * (float) i / (float) (n - 1);
-        input.lineTo (x, h - juce::jlimit (0.0f, 1.0f, (proc.meterInput[(size_t) i].load() + 90.0f) / 90.0f) * h * 0.8f);
-        red.lineTo (x, juce::jmin (30.0f, proc.meterRed[(size_t) i].load()) / 30.0f * h * 0.7f);
+        input.lineTo (x, h - juce::jlimit (0.0f, 1.0f, (smoothed (proc.meterInput, i) + 90.0f) / 90.0f) * h * 0.8f);
+        red.lineTo (x, juce::jlimit (0.0f, 30.0f, smoothed (proc.meterRed, i)) / 30.0f * h * 0.7f);
     }
     input.lineTo (w, h); input.closeSubPath();
     red.lineTo (w, 0);   red.closeSubPath();
-    g.setColour (colours::mute.withAlpha (0.22f)); g.fillPath (input);
-    g.setColour (colours::cut.withAlpha (0.55f));  g.fillPath (red);
-    g.setColour (colours::cut);
-    for (int d : { 6, 12, 24 })
-        g.drawText ("-" + juce::String (d) + " dB", (int) w - 46, (int) ((float) d / 30.0f * h * 0.7f) - 7, 42, 14, juce::Justification::right);
+    g.setColour (hw::trace.withAlpha (0.2f));  g.fillPath (input);
+    g.setColour (hw::trace.withAlpha (0.6f));  g.strokePath (input, juce::PathStrokeType (1.0f));
+    g.setColour (hw::amber.withAlpha (0.4f));  g.fillPath (red);
+    g.setColour (hw::amber);                   g.strokePath (red, juce::PathStrokeType (1.2f));
 
     std::array<deburr::Band, 6> bands;
     for (int i = 0; i < 6; ++i) bands[(size_t) i] = band (i);
@@ -82,13 +91,13 @@ void ResponseGraph::paint (juce::Graphics& g)
     juce::Path curve;
     for (int x = 0; x <= getWidth(); x += 2)
     {
-        double s = 0;
-        for (const auto& b : bands) s += deburr::bandDb (b, freqFor ((float) x));
-        const float y = yFor (s);
+        double total = 0;
+        for (const auto& b : bands) total += deburr::bandDb (b, freqFor ((float) x));
+        const float y = yFor (total);
         if (x == 0) curve.startNewSubPath (0, y); else curve.lineTo ((float) x, y);
     }
-    g.setColour (colours::curve);
-    g.strokePath (curve, juce::PathStrokeType (2.0f));
+    g.setColour (hw::curve.withAlpha (0.2f)); g.strokePath (curve, juce::PathStrokeType (6.0f));
+    g.setColour (hw::curve);                  g.strokePath (curve, juce::PathStrokeType (1.8f));
 
     for (int i = 0; i < 6; ++i)
     {
@@ -98,6 +107,10 @@ void ResponseGraph::paint (juce::Graphics& g)
         g.setColour (bandColour[i]);
         if (b.on) g.fillEllipse (dot); else g.drawEllipse (dot, 2.0f);
     }
+
+    // glass reflection
+    g.setGradientFill ({ juce::Colours::white.withAlpha (0.06f), 0, 0, juce::Colours::transparentWhite, 0, h * 0.45f, false });
+    g.fillRect (getLocalBounds().removeFromTop ((int) (h * 0.45f)));
 }
 
 int ResponseGraph::hit (juce::Point<float> at) const
@@ -153,9 +166,41 @@ Knob::Knob (const juce::String& title)
 {
     label.setText (title, juce::dontSendNotification);
     label.setJustificationType (juce::Justification::centred);
-    slider.setTextBoxStyle (juce::Slider::TextBoxBelow, false, 60, 18);
+    slider.setTextBoxStyle (juce::Slider::TextBoxBelow, false, 56, 17);
+    label.setFont (hw::font (12.5f, true));
+    label.setMinimumHorizontalScale (0.8f);
     addAndMakeVisible (label);
     addAndMakeVisible (slider);
+
+    slider.onMenu = [this] { showMenu(); };
+    slider.addMouseListener (this, true);   // the readout is a child of the slider
+    label.addMouseListener (this, false);
+}
+
+void Knob::mouseDown (const juce::MouseEvent& e)
+{
+    if (e.mods.isPopupMenu() && e.eventComponent != &slider)   // the knob itself is handled by MenuSlider
+        showMenu();
+}
+
+void Knob::showMenu()
+{
+    if (parameter == nullptr || ! isEnabled()) return;
+    juce::PopupMenu menu;
+    menu.setLookAndFeel (&getLookAndFeel());
+    menu.addItem ("Reset " + label.getText(), [safe = juce::Component::SafePointer<Knob> (this)]
+    {
+        if (safe != nullptr) safe->resetToDefault();
+    });
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (slider).withMousePosition());
+}
+
+void Knob::resetToDefault()
+{
+    if (parameter == nullptr) return;
+    parameter->beginChangeGesture();
+    parameter->setValueNotifyingHost (parameter->getDefaultValue());
+    parameter->endChangeGesture();
 }
 
 void Knob::attach (juce::AudioProcessorValueTreeState& state, const juce::String& id)
@@ -163,6 +208,9 @@ void Knob::attach (juce::AudioProcessorValueTreeState& state, const juce::String
     attachment.reset();
     attachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (state, id, slider);
     slider.setNumDecimalPlacesToDisplay (1);
+    if (auto* param = state.getParameter (id))
+        slider.setDoubleClickReturnValue (true, param->convertFrom0to1 (param->getDefaultValue()));
+    parameter = state.getParameter (id);
 }
 
 void Knob::resized()
@@ -175,15 +223,6 @@ void Knob::resized()
 //==============================================================================
 DeburrEditor::DeburrEditor (DeburrProcessor& p) : AudioProcessorEditor (p), proc (p), graph (p)
 {
-    look.setColour (juce::Slider::rotarySliderFillColourId, colours::curve);
-    look.setColour (juce::Slider::rotarySliderOutlineColourId, colours::line);
-    look.setColour (juce::Slider::thumbColourId, colours::ink);
-    look.setColour (juce::Slider::textBoxOutlineColourId, juce::Colours::transparentBlack);
-    look.setColour (juce::TextButton::buttonColourId, colours::panel);
-    look.setColour (juce::TextButton::buttonOnColourId, colours::curve);
-    look.setColour (juce::TextButton::textColourOnId, colours::bg);
-    look.setColour (juce::ComboBox::backgroundColourId, colours::panel);
-    look.setColour (juce::ComboBox::outlineColourId, colours::line);
     setLookAndFeel (&look);
 
     addAndMakeVisible (graph);
@@ -223,6 +262,7 @@ DeburrEditor::DeburrEditor (DeburrProcessor& p) : AudioProcessorEditor (p), proc
 
     saveButton.onClick = [this] { savePreset(); };
     addAndMakeVisible (saveButton);
+
     addAndMakeVisible (bandOn);
 
     refreshPresets();
@@ -253,17 +293,21 @@ DeburrEditor::DeburrEditor (DeburrProcessor& p) : AudioProcessorEditor (p), proc
 
     const std::pair<juce::SettableTooltipClient*, const char*> tips[] = {
         { &mode, "Soft is gentle and forgiving. Hard cuts deeper and follows level." },
-        { &depth.slider, "How much reduction" }, { &sharpness.slider, "Higher makes narrower cuts" },
-        { &selectivity.slider, "Higher cuts only the strongest resonances" },
-        { &attack.slider, "How fast cuts appear" }, { &release.slider, "How fast cuts let go" },
+        { &depth.slider, "How much reduction. Right-click to reset." }, { &sharpness.slider, "Higher makes narrower cuts. Right-click to reset." },
+        { &selectivity.slider, "Higher cuts only the strongest resonances. Right-click to reset." },
+        { &attack.slider, "How fast cuts appear. Right-click to reset." }, { &release.slider, "How fast cuts let go. Right-click to reset." },
         { &delta, "Hear only what is being removed" }, { &listen, "Hear what this band removes" },
         { &sidechain, "Detect resonances from the sidechain input" }, { &renderHq, "Denser processing when exporting" },
         { &graph, "Drag a dot to focus. Scroll to change width. Double-click to switch off." } };
     for (auto& [client, text] : tips) client->setTooltip (text);
+    for (auto* k : { &link, &balance, &mix, &trim, &sens, &q, &bandBalance })
+        k->slider.setTooltip ("Right-click to reset");
 
     selectBand (3);
-    setSize (900, 640);
-    startTimerHz (10);
+    setSize (1000, 690);
+    timerCallback();
+    sendLookAndFeelChange();   // rebuilds the readouts with the hardware colours
+    startTimerHz (20);
 }
 
 DeburrEditor::~DeburrEditor()
@@ -286,6 +330,7 @@ void DeburrEditor::selectBand (int i)
     const bool general = i > 0 && i < 5;
     shapeAttachment.reset();
     sens.attachment.reset(); q.attachment.reset(); bandBalance.attachment.reset();
+    for (auto* k : { &sens, &q, &bandBalance }) { k->parameter = nullptr; }
     for (auto* c : std::initializer_list<juce::Component*> { &sens, &q, &bandBalance }) c->setEnabled (general);
     if (general)
     {
@@ -392,6 +437,12 @@ void DeburrEditor::swapAB()
 
 void DeburrEditor::timerCallback()
 {
+    // reduction meter: fast rise, slow fall
+    float peak = 0;
+    for (const auto& v : proc.meterRed) peak = juce::jmax (peak, v.load());
+    meterLevel = peak > meterLevel ? peak : meterLevel * 0.82f;
+    repaint (meterArea);
+
     if (! juce::ModifierKeys::currentModifiers.isAnyMouseButtonDown())
         proc.undo.beginNewTransaction();
     listen.setToggleState (proc.listenBand.load() == graph.selected, juce::dontSendNotification);
@@ -401,39 +452,104 @@ void DeburrEditor::timerCallback()
 
 void DeburrEditor::paint (juce::Graphics& g)
 {
-    g.fillAll (colours::bg);
-    g.setColour (colours::ink);
-    g.setFont (juce::FontOptions (22.0f, juce::Font::bold));
-    g.drawText ("Deburr", 14, 10, 120, 28, juce::Justification::centredLeft);
+    const auto all = getLocalBounds().toFloat();
+    g.setGradientFill ({ hw::metalHi, 0, 0, hw::metalLo, 0, all.getBottom(), false });
+    g.fillAll();
+
+    juce::Random grain (7);   // fixed seed so the brushing never shimmers
+    for (int y = 0; y < getHeight(); y += 2)
+    {
+        g.setColour ((grain.nextBool() ? juce::Colours::white : juce::Colours::black).withAlpha (grain.nextFloat() * 0.06f));
+        g.drawHorizontalLine (y, 0.0f, all.getWidth());
+    }
+    for (float x : { 13.0f, all.getWidth() - 13.0f })
+        for (float y : { 13.0f, all.getHeight() - 13.0f })
+            hw::screw (g, x, y);
+
+    g.setColour (hw::ink);
+    g.setFont (hw::font (25.0f, true).withExtraKerningFactor (0.18f));
+    g.drawText ("DEBURR", 34, 10, 150, 30, juce::Justification::centredLeft);
+    g.setColour (hw::soft);
+    g.setFont (hw::font (9.5f).withExtraKerningFactor (0.12f));
+    g.drawText ("RESONANCE TAMER", 35, 36, 150, 12, juce::Justification::centredLeft);
+
+    for (const auto& [area, title] : sections)
+    {
+        const auto r = area.toFloat();
+        g.setColour (juce::Colours::white.withAlpha (0.55f)); g.drawRoundedRectangle (r.translated (0, 1), 7, 1.2f);
+        g.setColour (hw::ink.withAlpha (0.35f));              g.drawRoundedRectangle (r, 7, 1.2f);
+        g.setColour (hw::soft);
+        g.setFont (hw::font (10.5f, true).withExtraKerningFactor (0.2f));
+        g.drawText (title, area.withHeight (20), juce::Justification::centred);
+    }
+
+    // screen bezel
+    const auto bezel = screenFrame.toFloat();
+    g.setGradientFill ({ juce::Colour (0xff15171a), 0, bezel.getY(), juce::Colour (0xff3c4044), 0, bezel.getBottom(), false });
+    g.fillRoundedRectangle (bezel, 9);
+    g.setColour (juce::Colours::white.withAlpha (0.6f));
+    g.drawLine (bezel.getX() + 9, bezel.getBottom() + 1, bezel.getRight() - 9, bezel.getBottom() + 1, 1.0f);
+
+    // reduction meter: one lamp per 2 dB, filling downwards like the graph
+    const auto m = meterArea.toFloat();
+    g.setColour (hw::cap);
+    g.fillRoundedRectangle (m, 5);
+    const int lamps = 12;
+    const float step = (m.getHeight() - 26) / (float) lamps;
+    for (int i = 0; i < lamps; ++i)
+    {
+        const bool lit = meterLevel >= 2.0f * (float) i + 1.0f;
+        g.setColour (lit ? (i < 8 ? hw::amber : hw::red) : juce::Colour (0xff3d342b));
+        g.fillRoundedRectangle (m.getX() + 9, m.getY() + 6 + step * (float) i, m.getWidth() - 18, step - 4, 2);
+    }
+    g.setColour (juce::Colour (0xffeceeea));
+    g.setFont (hw::font (10.0f, true));
+    g.drawText ("CUT", meterArea.withTop (meterArea.getBottom() - 20), juce::Justification::centred);
 }
 
 void DeburrEditor::resized()
 {
-    auto area = getLocalBounds().reduced (12);
-    auto row = [&] (int height) { auto r = area.removeFromTop (height); area.removeFromTop (8); return r; };
-    auto place = [] (juce::Rectangle<int>& r, juce::Component& c, int width) { c.setBounds (r.removeFromLeft (width)); r.removeFromLeft (8); };
+    auto put = [] (juce::Component& c, int x, int y, int w, int h) { c.setBounds (x, y, w, h); };
 
-    auto top = row (28);
-    top.removeFromLeft (110);
-    place (top, preset, 170);
-    place (top, undoButton, 60); place (top, redoButton, 60); place (top, abButton, 40); place (top, copyButton, 90);
-    place (top, saveButton, 60); place (top, renderHq, 130);
+    put (preset, 196, 14, 190, 28);    put (saveButton, 392, 14, 60, 28);
+    put (undoButton, 466, 14, 58, 28); put (redoButton, 528, 14, 58, 28);
+    put (abButton, 600, 14, 36, 28);   put (copyButton, 640, 14, 90, 28);
+    put (quality, 744, 14, 100, 28);   put (renderHq, 848, 14, 120, 28);
 
-    auto switches = row (26);
-    place (switches, mode, 90); place (switches, bypass, 90); place (switches, delta, 80); place (switches, autoGain, 100);
-    place (switches, sidechain, 100); place (switches, stereo, 120); place (switches, quality, 100);
+    screenFrame = { 18, 56, 912, 320 };
+    graph.setBounds (screenFrame.reduced (10));
+    meterArea = { 938, 56, 44, 320 };
 
-    graph.setBounds (row (290));
+    int x = 18;
+    for (auto& b : bandButtons) { put (b, x, 386, 86, 28); x += 90; }
+    put (bandOn, x + 14, 386, 100, 28);
+    put (listen, x + 118, 386, 70, 28);
+    put (shape, x + 192, 386, 128, 28);
+    put (slope, x + 192, 386, 128, 28);
 
-    auto bands = row (26);
-    for (auto& b : bandButtons) place (bands, b, 80);
-    place (bands, bandOn, 90); place (bands, listen, 70);
-    const auto menu = bands.removeFromLeft (110);
-    shape.setBounds (menu);
-    slope.setBounds (menu);
+    sections = { { { 18, 424, 372, 248 }, "REDUCTION" }, { { 398, 424, 176, 248 }, "BAND" }, { { 582, 424, 96, 248 }, "SPEED" },
+                 { { 686, 424, 148, 248 }, "STEREO" }, { { 842, 424, 140, 248 }, "OUTPUT" } };
 
-    auto knobRow = row (100);
-    for (auto* k : { &depth, &sharpness, &selectivity, &attack, &release, &sens, &q, &bandBalance }) place (knobRow, *k, 102);
-    auto outRow = row (100);
-    for (auto* k : { &link, &balance, &mix, &trim }) place (outRow, *k, 102);
+    put (depth, 26, 444, 164, 184);
+    put (sharpness, 192, 466, 96, 126);
+    put (selectivity, 288, 466, 96, 126);
+    put (mode, 56, 634, 104, 28);
+    put (delta, 200, 634, 84, 28);
+    put (bypass, 290, 634, 92, 28);
+
+    put (sens, 402, 446, 84, 108);
+    put (q, 486, 446, 84, 108);
+    put (bandBalance, 444, 556, 84, 108);
+
+    put (attack, 588, 446, 84, 108);
+    put (release, 588, 556, 84, 108);
+
+    put (link, 690, 446, 70, 108);
+    put (balance, 760, 446, 70, 108);
+    put (stereo, 704, 580, 112, 28);
+    put (sidechain, 704, 622, 112, 28);
+
+    put (mix, 845, 446, 67, 108);
+    put (trim, 912, 446, 67, 108);
+    put (autoGain, 860, 622, 104, 28);
 }

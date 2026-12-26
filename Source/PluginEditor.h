@@ -1,5 +1,6 @@
 #pragma once
 #include "PluginProcessor.h"
+#include "HardwareLook.h"
 
 // Spectrum, reduction and the draggable sensitivity curve.
 class ResponseGraph : public juce::Component, public juce::SettableTooltipClient, private juce::Timer
@@ -32,13 +33,32 @@ private:
     int dragging = -1;
 };
 
+// A slider that leaves right-clicks to the reset menu instead of turning.
+struct MenuSlider : juce::Slider
+{
+    using juce::Slider::Slider;
+    std::function<void()> onMenu;
+    void mouseDown (const juce::MouseEvent& e) override
+    {
+        inMenu = e.mods.isPopupMenu();
+        if (inMenu) { if (onMenu) onMenu(); } else juce::Slider::mouseDown (e);
+    }
+    void mouseDrag (const juce::MouseEvent& e) override { if (! inMenu) juce::Slider::mouseDrag (e); }
+    void mouseUp (const juce::MouseEvent& e) override   { if (! inMenu) juce::Slider::mouseUp (e); }
+    bool inMenu = false;
+};
+
 struct Knob : juce::Component
 {
     Knob (const juce::String& title);
     void attach (juce::AudioProcessorValueTreeState&, const juce::String& id);
     void resized() override;
+    void mouseDown (const juce::MouseEvent&) override;   // right-click on the name or readout
+    void showMenu();
+    void resetToDefault();
     juce::Label label;
-    juce::Slider slider { juce::Slider::RotaryHorizontalVerticalDrag, juce::Slider::TextBoxBelow };
+    juce::RangedAudioParameter* parameter = nullptr;
+    MenuSlider slider { juce::Slider::RotaryHorizontalVerticalDrag, juce::Slider::TextBoxBelow };
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> attachment;
 };
 
@@ -62,8 +82,11 @@ private:
     void loadPreset (const juce::File&);
 
     DeburrProcessor& proc;
-    juce::LookAndFeel_V4 look;
+    hw::Look look;
     ResponseGraph graph;
+    float meterLevel = 0;
+    juce::Rectangle<int> screenFrame, meterArea;
+    std::vector<std::pair<juce::Rectangle<int>, juce::String>> sections;
 
     Knob depth { "Depth" }, sharpness { "Sharpness" }, selectivity { "Selectivity" }, attack { "Attack" }, release { "Release" },
          link { "Link" }, balance { "Balance" }, mix { "Mix" }, trim { "Trim" },
