@@ -37,3 +37,27 @@ jobs:
         with:
           name: Deburr-${{ matrix.name }}
           path: build/Deburr_artefacts/Release/VST3
+
+  # Puts both builds on the Releases page as a draft, visible only to people with write access.
+  release:
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: builds
+      - name: Zip each build
+        run: |
+          for os in Windows Linux; do (cd builds/Deburr-$os && zip -qr ../../Deburr-$os.zip Deburr.vst3); done
+      - name: Replace the draft release
+        run: |
+          gh release delete test-build --yes || true
+          gh release create test-build Deburr-Windows.zip Deburr-Linux.zip --draft --target "$GITHUB_SHA" \
+            --title "Deburr test build" \
+            --notes "Unzip, then copy the Deburr.vst3 folder to your VST3 folder (Windows: C:\Program Files\Common Files\VST3, Linux: ~/.vst3) and rescan plugins. Not yet tried by ear in a DAW."
